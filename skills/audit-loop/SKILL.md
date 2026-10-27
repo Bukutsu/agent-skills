@@ -14,7 +14,7 @@ The parent runs the whole loop in one active turn. A finished reviewer report is
 ## Inputs
 
 - `scope` (optional): paths, subsystem, behavior, or concern. Default: the whole repository. Trace callers and dependencies only as far as an in-scope contract needs, and list unrelated discoveries separately.
-- `stop` (optional): the user's stop rule, such as a round limit, a time budget, or one quiet round. Default: stop when the coverage map has no unprobed entry and the last two rounds were quiet, or when the map saturates. Any round that is not quiet resets the count.
+- `stop` (optional): the user's stop rule, such as a round limit, a time budget, or one quiet round. Default: stop when the coverage map has no unprobed entry and the last two rounds were quiet. Any complete round that is not quiet resets the count.
 
 Accept both in plain language or as `scope=...` and `stop=...`. Ask before starting when the scope is ambiguous or the stop rule is unmeasurable. The stop rule and round count stay with the parent.
 
@@ -25,7 +25,6 @@ Accept both in plain language or as `scope=...` and `stop=...`. Ask before start
 - **Coverage map**: the required high-risk paths, contracts, and failure classes for each perspective, each marked unprobed, probed, excluded with a reason, or blocked. It grows during the audit.
 - **Fresh ground**: map entries a round probes for failure that no earlier round probed.
 - **Quiet round**: a complete round that covers fresh ground, adds no new Medium-or-higher finding, and leaves no finding unresolved. Low findings are recorded and reported without breaking quiet.
-- **Saturated**: every entry is probed or excluded, and in one round no perspective could add and probe a new entry.
 - **Ledger**: the parent's record of scope, stop rule, revision, coverage map, reviewer IDs, reports, and findings. Keep it in conversation checkpoints, with bulky logs in a unique run-owned directory outside the repository.
 
 Read [recovery.md](references/recovery.md) when a reviewer or tool fails, the user interrupts, code changes during the audit, or the user offers runtime logs.
@@ -36,7 +35,7 @@ Read [recovery.md](references/recovery.md) when a reviewer or tool fails, the us
 2. Record the repository root, full HEAD, staged and unstaged diff identities, and relevant untracked files.
 3. Read manifests, declared checks, and documented prerequisites. Ask before installing missing setup. Run applicable baseline checks and keep commands, exit statuses, and logs. Passing checks show readiness, not coverage.
 4. Split the scope into project-specific perspectives and build the coverage map: each perspective's high-risk paths, contracts, and failure classes, all marked unprobed. A runtime limit excludes only the unavailable layer.
-5. Start the ledger.
+5. Start the ledger with the perspectives and unprobed map entries before the first round.
 
 **Done:** scope, stop rule, baseline results, perspectives, coverage map, and ledger are recorded. A failing baseline is a finding or a blocker.
 
@@ -47,7 +46,9 @@ Review every perspective at the same recorded revision.
 - **Delegated**, only when the user explicitly asked for reviewers: create one reviewer per perspective once, using the initial prompt in `reviewer.md`, and keep its ID. Every later round resumes that same reviewer with the continuation prompt. The first round is **blind**; later rounds are **steered**, and the ledger records which. Wait for each full report; a completion notice is not a report.
 - **Direct**: review perspectives one at a time in the current thread, following the initial prompt yourself and finishing each report before starting the next.
 
-**Done:** every perspective has a report at the recorded revision, with source and failure-case probe evidence for each map entry it claims, or an explicit gap.
+Before accepting each report, check it against the report format and probe rules in `reviewer.md`: revision and scope; each claimed map entry's source and failure-case probe with expected and observed results, exit status, and limits; findings and counterevidence; and pending or blocked work. Check the underlying evidence, not just that fields are filled. If evidence is missing or contradicts the report, get the missing work from that reviewer or run the probe yourself; if blocked, mark the entry pending and the round incomplete. Apply the same check to direct reviews.
+
+**Done:** every perspective has an accepted report at the recorded revision; each claimed map entry has verified source and probe evidence, or an explicit gap.
 
 ## 3. Reconcile
 
@@ -61,15 +62,17 @@ Before accepting reports, confirm HEAD, index, worktree, and relevant untracked 
 
 Update the coverage map: mark entries probed only where the report shows failure-case probe evidence, and add the new paths and failure classes reviewers reported. Re-reading or a happy-path run leaves an entry unprobed. Record which entries were fresh ground this round.
 
-**Done:** every finding has a stable ID and status, the coverage map reflects this round's evidence, and all evidence matches the recorded revision.
+Before counting the round, record in the ledger its revision and, for every perspective, its accepted report, fresh entries and probe evidence, findings, and pending or blocked work. A batch covering only some perspectives is not a round. Mark the round complete and quiet or not quiet only after Step 2 and this step are done; do not reconstruct missing reports as completed rounds.
+
+**Done:** every finding has a stable ID and status, the coverage map and round record reflect the evidence, and all evidence matches the recorded revision.
 
 ## 4. Continue or report
 
 Check the stop rule. If it has not passed, start the next round now: steer each reviewer with the continuation prompt, naming its noted findings and its unprobed map entries. When a perspective has no unprobed entry left, ask it to extend the map with new entries such as interactions between paths, combined failure classes, and boundaries shared with other perspectives, then probe them. Short progress notes between rounds are fine; the turn continues.
 
-A complete round also needs a current report for every perspective, all planned probes resolved, and required checks accounted for.
+A complete round also needs a current report for every perspective, all planned probes resolved, and required checks accounted for. If every perspective has no fresh ground left before the stop rule passes, stop and report the remaining coverage and quiet-round gap as incomplete; do not count an empty round as quiet. Apply the verdict rules below.
 
-A blocker that survives one supported correction ends the run as INCOMPLETE once independent safe work is done. A user interruption, round limit, or time budget stops new rounds, and the report lists what is pending. Keep the evidence needed to reproduce findings and delete other run-owned scratch.
+A blocker that survives one supported correction ends the run once independent safe work is done; report the missing evidence and apply the verdict rules below. A user interruption, round limit, or time budget stops new rounds, and the report lists what is pending. Keep the evidence needed to reproduce findings and delete other run-owned scratch.
 
 The final report contains:
 - Scope, revision, stop rule, stop reason, and rounds completed.
@@ -77,7 +80,7 @@ The final report contains:
 - Unresolved findings, blockers, coverage limits, check results, and evidence locations.
 - One verdict: **NOT CLEAN** if any confirmed finding remains; otherwise **INCOMPLETE** if required evidence is missing or the run was interrupted; otherwise **CLEAN**. Meeting a user stop rule leaves these conditions unchanged.
 
-With confirmed findings, end with **"Do you want me to address them all?"** and wait for the answer. With only unresolved findings, ask whether to investigate the blockers. With none, say the scope is clean.
+With confirmed findings, end with **"Do you want me to address them all?"** and wait for the answer. With no confirmed findings and missing evidence, ask whether to investigate the blockers. Say the scope is clean only for a CLEAN verdict.
 
 ## 5. Address findings on approval
 
